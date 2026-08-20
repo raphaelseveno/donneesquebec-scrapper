@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SYNTHETIC fixture — NOT a real MEFQ file. It mimics the nesting (a header
+  block + repeated unit blocks with leaf tags) so the streaming parser can be
+  tested. Real tag names must be confirmed against an actual municipality XML
+  and the official MEFQ guide; the loader keeps every tag in JSONB regardless.
+-->
+<RLM>
+  <RLMH>
+    <RLMHMUNIC>66023</RLMHMUNIC>
+    <RLMHNOMDG>Montréal</RLMHNOMDG>
+  </RLMH>
+  <RLUEx>
+    <RL0104>
+      <RL0104A>9999-88-7766-5-000-0000</RL0104A>
+    </RL0104>
+    <RL0402A>425000</RL0402A>
+    <RL0402B>1075500</RL0402B>
+    <RL0404A>1500500</RL0404A>
+  </RLUEx>
+  <RLUEx>
+    <RL0104>
+      <RL0104A>1111-22-3344-5-000-0000</RL0104A>
+    </RL0104>
+    <RL0402A>310000</RL0402A>
+    <RL0402B></RL0402B>
+    <RL0404A>310000</RL0404A>
+  </RLUEx>
+</RLM>

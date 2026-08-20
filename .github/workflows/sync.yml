@@ -1,0 +1,39 @@
+name: Sync Québec roll (open data) to Supabase
+
+on:
+  schedule:
+    # Daily at 10:41 UTC. The roll changes rarely (annual + quarterly), but the
+    # HEAD check is cheap and a no-op when nothing changed.
+    - cron: "41 10 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Force a full reload even if the file is unchanged"
+        type: boolean
+        default: false
+      muni_filter:
+        description: "Comma-separated municipality codes to keep (e.g. 66023 = Montréal). Empty = all Québec."
+        type: string
+        default: ""
+
+concurrency:
+  group: roles-qc-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Run sync
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          FORCE_SYNC: ${{ github.event.inputs.force || 'false' }}
+          MUNI_FILTER: ${{ github.event.inputs.muni_filter || '' }}
+        run: python sync.py
