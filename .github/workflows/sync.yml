@@ -1,4 +1,4 @@
-name: Sync Québec roll (open data) to Supabase
+name: Sync Quebec property roll to Supabase
 
 on:
   schedule:
