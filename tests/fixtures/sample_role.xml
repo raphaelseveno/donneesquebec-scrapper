@@ -1,29 +1,22 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!--
-  SYNTHETIC fixture — NOT a real MEFQ file. It mimics the nesting (a header
-  block + repeated unit blocks with leaf tags) so the streaming parser can be
-  tested. Real tag names must be confirmed against an actual municipality XML
-  and the official MEFQ guide; the loader keeps every tag in JSONB regardless.
--->
-<RLM>
-  <RLMH>
-    <RLMHMUNIC>66023</RLMHMUNIC>
-    <RLMHNOMDG>Montréal</RLMHNOMDG>
-  </RLMH>
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Trimmed real-shape MEFQ sample (RL.xsd VERSION 2.9). Two units. -->
+<RL xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="RL.xsd">
+  <VERSION>2.9</VERSION>
+  <RLM01A>66023</RLM01A>
+  <RLM02A>2026</RLM02A>
   <RLUEx>
-    <RL0104>
-      <RL0104A>9999-88-7766-5-000-0000</RL0104A>
-    </RL0104>
-    <RL0402A>425000</RL0402A>
-    <RL0402B>1075500</RL0402B>
-    <RL0404A>1500500</RL0404A>
+    <RL0101><RL0101x><RL0101Gx>RUE SAINTE-CATHERINE</RL0101Gx></RL0101x></RL0101>
+    <RL0104><RL0104A>0000</RL0104A><RL0104B>26</RL0104B><RL0104C>7621</RL0104C></RL0104>
+    <RL0307A>1965</RL0307A>
+    <RL0402A>6800</RL0402A>
+    <RL0403A>13700</RL0403A>
+    <RL0404A>20500</RL0404A>
+    <RL0405A>8700</RL0405A>
   </RLUEx>
   <RLUEx>
-    <RL0104>
-      <RL0104A>1111-22-3344-5-000-0000</RL0104A>
-    </RL0104>
-    <RL0402A>310000</RL0402A>
-    <RL0402B></RL0402B>
-    <RL0404A>310000</RL0404A>
+    <RL0101><RL0101x><RL0101Gx>LAC INNOMME</RL0101Gx></RL0101x></RL0101>
+    <RL0104><RL0104A>0011</RL0104A><RL0104B>58</RL0104B><RL0104C>0305</RL0104C></RL0104>
+    <RL0402A>6800</RL0402A>
+    <RL0404A>6800</RL0404A>
   </RLUEx>
-</RLM>
+</RL>

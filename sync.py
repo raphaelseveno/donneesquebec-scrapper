@@ -28,6 +28,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import re
 import sys
 import tempfile
 import zipfile
@@ -50,12 +51,19 @@ FORCE = os.environ.get("FORCE_SYNC", "").lower() in ("1", "true", "yes")
 HTTP_TIMEOUT = 120
 COPY_BATCH = 5000
 
-COLUMNS = ["municipalite", "matricule", "valeur_terrain", "valeur_batiment",
-           "valeur_immeuble", "data"]
+COLUMNS = ["municipalite", "annee_role", "matricule", "nom_rue",
+           "valeur_terrain", "valeur_batiment", "valeur_immeuble",
+           "valeur_immeuble_anterieure", "data"]
 
 
 def log(msg: str) -> None:
     print(msg, flush=True)
+
+
+def _code_from_name(member: str) -> str | None:
+    """'…/RLNR971_2026.xml' -> 'NR971' (the RLM01A municipality code)."""
+    m = re.match(r"RL(.+?)_\d{4}\.xml$", os.path.basename(member), re.IGNORECASE)
+    return m.group(1) if m else None
 
 
 def head_signature() -> dict:
@@ -102,6 +110,13 @@ def ensure_state_table(conn) -> None:
             """
         ).format(sql.Identifier(STATE_TABLE))
     )
+    # The state table may already exist from a sibling sync with fewer columns
+    # (all these projects share one Supabase DB). Add what we need, idempotently.
+    for col in ("etag text", "last_modified text", "content_length text",
+                "file_sha256 text", "row_count bigint"):
+        conn.execute(
+            sql.SQL("ALTER TABLE {} ADD COLUMN IF NOT EXISTS " + col).format(sql.Identifier(STATE_TABLE))
+        )
     conn.execute(sql.SQL("ALTER TABLE {} ENABLE ROW LEVEL SECURITY").format(sql.Identifier(STATE_TABLE)))
     conn.commit()
 
@@ -159,10 +174,13 @@ def create_staging(conn, staging) -> None:
             CREATE TABLE {} (
                 id            bigserial PRIMARY KEY,
                 municipalite  text,
+                annee_role    text,
                 matricule     text,
-                valeur_terrain   numeric,
-                valeur_batiment  numeric,
-                valeur_immeuble  numeric,
+                nom_rue       text,
+                valeur_terrain              numeric,
+                valeur_batiment             numeric,
+                valeur_immeuble             numeric,
+                valeur_immeuble_anterieure  numeric,
                 data          jsonb
             )
             """
@@ -179,7 +197,12 @@ def load_zip_into_staging(conn, zip_path, staging) -> int:
     count = 0
     with zipfile.ZipFile(zip_path) as zf:
         members = [m for m in zf.namelist() if m.lower().endswith(".xml")]
-        log(f"  {len(members)} XML files in archive.")
+        if MUNI_FILTER:
+            # Files are named RL<code>_<year>.xml; skip whole files up front so a
+            # single-municipality load doesn't parse all of Québec.
+            members = [m for m in members if _code_from_name(m) in MUNI_FILTER or _code_from_name(m) is None]
+        log(f"  {len(members)} XML files to process"
+            f"{' (filtered)' if MUNI_FILTER else ''}.")
         with conn.cursor() as cur, cur.copy(copy_stmt) as copy:
             for member in members:
                 with zf.open(member) as fh:
@@ -188,9 +211,10 @@ def load_zip_into_staging(conn, zip_path, staging) -> int:
                         if MUNI_FILTER and row["municipalite"] not in MUNI_FILTER:
                             continue
                         copy.write_row([
-                            row["municipalite"], row["matricule"],
-                            row["valeur_terrain"], row["valeur_batiment"],
-                            row["valeur_immeuble"], json.dumps(row["data"], ensure_ascii=False),
+                            row["municipalite"], row["annee_role"], row["matricule"],
+                            row["nom_rue"], row["valeur_terrain"], row["valeur_batiment"],
+                            row["valeur_immeuble"], row["valeur_immeuble_anterieure"],
+                            json.dumps(row["data"], ensure_ascii=False),
                         ])
                         count += 1
                         if count % 100000 == 0:

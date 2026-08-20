@@ -1,21 +1,29 @@
 """Streaming parser for the Québec property-assessment roll open format (MEFQ).
 
 The dataset (donneesouvertes.affmunqc.net / Données Québec) ships as a ZIP of
-~1,140 XML files, one per municipality, following the MEFQ "format ouvert"
-schema. Owners' names, postal addresses and cadastre are redacted in this open
-release, so there is no personal data here.
+per-municipality XML files following the MEFQ "format ouvert" schema (verified
+against a real 2026 file, RL.xsd VERSION 2.9). Owners' names, postal addresses
+and cadastre are redacted in this open release — no personal data here.
 
-Design principle — robust to the exact schema:
-  Each évaluation unit is flattened to a dict of {local_tag_name: text} covering
-  every leaf tag inside it. That dict is stored verbatim as JSONB, so the load
-  is correct even where the "friendly" column guesses below are wrong. A small
-  set of KNOWN_* tags is additionally lifted into typed columns for convenience;
-  those tag names are BEST-EFFORT and must be confirmed against a real file and
-  the official guide (see README). Getting them wrong loses nothing — the value
-  is still in the JSONB.
+Real structure (confirmed):
+  <RL>
+    <VERSION>2.9</VERSION>
+    <RLM01A>NR971</RLM01A>          municipality code (root, once)
+    <RLM02A>2025</RLM02A>           roll reference year (root, once)
+    <RLUEx>                         one évaluation unit (repeated)
+      <RL0101><RL0101x><RL0101Gx>street name</RL0101Gx>...
+      <RL0104><RL0104A/><RL0104B/><RL0104C/></RL0104>   matricule parts
+      <RL0402A>terrain</RL0402A>
+      <RL0403A>bâtiment</RL0403A>
+      <RL0404A>immeuble</RL0404A>   (= terrain + bâtiment)
+      <RL0405A>immeuble au rôle antérieur</RL0405A>
+      ...
+    </RLUEx>
+  </RL>
 
-Parsing is streamed with iterparse and clears each unit after yielding it, so a
-multi-GB municipality file uses flat memory.
+Each unit is flattened to {local_tag: text} over all leaf tags and stored
+verbatim as JSONB, so nothing is lost. A few tags are additionally lifted into
+typed columns for convenience.
 """
 
 from __future__ import annotations
@@ -23,21 +31,24 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 
-# Tag whose closing marks one évaluation unit. VERIFY against a real file.
 UNIT_TAG = "RLUEx"
-# Header block emitted once per municipality file. VERIFY.
-HEADER_TAG = "RLMH"
+# Root-level header leaf tags, captured once per file.
+ROOT_HEADER_TAGS = {"RLM01A", "RLM02A", "VERSION"}
 
-# BEST-EFFORT tag -> typed column. VERIFY against the MEFQ guide; the JSONB
-# `data` column always holds the full set regardless of these.
-MATRICULE_TAG = "RL0104A"
-KNOWN_VALUE_TAGS = {
+# Matricule is split across these leaf tags inside the RL0104 group.
+MATRICULE_PARTS = ["RL0104A", "RL0104B", "RL0104C"]
+
+# leaf tag -> typed column (verified against the real schema).
+KNOWN_TAGS = {
+    "nom_rue": "RL0101Gx",
     "valeur_terrain": "RL0402A",
-    "valeur_batiment": "RL0402B",
+    "valeur_batiment": "RL0403A",
     "valeur_immeuble": "RL0404A",
+    "valeur_immeuble_anterieure": "RL0405A",
 }
-# Best-effort municipality code within the header block. VERIFY.
-HEADER_MUNI_TAGS = ["RLMHMUNIC", "RL0201Gx", "RLMHNOMDG"]
+NUMERIC_COLUMNS = {
+    "valeur_terrain", "valeur_batiment", "valeur_immeuble", "valeur_immeuble_anterieure",
+}
 
 _NUM_RE = re.compile(r"-?\d+(?:[.,]\d+)?")
 
@@ -58,10 +69,10 @@ def _leaves(elem: ET.Element) -> dict:
     return out
 
 
-def parse_number(raw: str | None):
+def parse_number(raw):
     if raw is None:
         return None
-    m = _NUM_RE.search(raw.replace(" ", "").replace(" ", ""))
+    m = _NUM_RE.search(str(raw).replace(" ", "").replace(" ", ""))
     if not m:
         return None
     num = m.group(0).replace(",", ".")
@@ -72,38 +83,40 @@ def parse_number(raw: str | None):
         return None
 
 
-def iter_units(source, unit_tag: str = UNIT_TAG, header_tag: str = HEADER_TAG):
+def iter_units(source, unit_tag: str = UNIT_TAG):
     """Yield (header_dict, unit_leaves_dict) for each unit, streaming.
 
     `source` is a file path or a binary file object (e.g. zipfile.open()).
+    Memory stays flat: each unit is cleared after it is yielded.
     """
     header: dict = {}
-    context = ET.iterparse(source, events=("end",))
-    root = None
+    context = ET.iterparse(source, events=("start", "end"))
+    _, root = next(context)  # the real root element <RL>
     seen = 0
-    for _, elem in context:
-        if root is None:
-            root = elem  # first end-event element is deepest; root cleared below
+    for event, elem in context:
+        if event != "end":
+            continue
         lt = _local(elem.tag)
-        if lt == header_tag and not header:
-            header = _leaves(elem)
-            elem.clear()
+        if lt in ROOT_HEADER_TAGS:
+            header[lt] = (elem.text or "").strip()
         elif lt == unit_tag:
             yield header, _leaves(elem)
             elem.clear()
             seen += 1
-            if seen % 1000 == 0 and root is not None:
-                root.clear()
+            if seen % 500 == 0:
+                root.clear()  # header already captured; free processed units
 
 
 def unit_to_row(header: dict, leaves: dict) -> dict:
-    """Map one unit to a DB row: typed best-effort columns + full JSONB."""
-    muni = next((header[t] for t in HEADER_MUNI_TAGS if t in header), None)
+    """Map one unit to a DB row: typed convenience columns + full JSONB."""
+    matricule = "".join(leaves.get(p, "") for p in MATRICULE_PARTS) or None
     row = {
-        "municipalite": muni,
-        "matricule": leaves.get(MATRICULE_TAG),
+        "municipalite": header.get("RLM01A"),
+        "annee_role": header.get("RLM02A"),
+        "matricule": matricule,
         "data": leaves,
     }
-    for col, tag in KNOWN_VALUE_TAGS.items():
-        row[col] = parse_number(leaves.get(tag))
+    for col, tag in KNOWN_TAGS.items():
+        val = leaves.get(tag)
+        row[col] = parse_number(val) if col in NUMERIC_COLUMNS else val
     return row

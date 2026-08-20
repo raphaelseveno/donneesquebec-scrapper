@@ -27,24 +27,27 @@ exécute [`sync.py`](sync.py) chaque jour :
 
 Le premier run crée les tables automatiquement.
 
-## ⚠️ Un point à vérifier sur un vrai fichier
+## Schéma XML — vérifié
 
-Le code a été écrit **sans accès au fichier** (le proxy de développement ne
-pouvait pas atteindre `affmunqc.net`). Le pipeline complet — détection,
-téléchargement, décompression en flux, chargement, bascule — est testé et
-fonctionnel. Le seul élément à confirmer est le **nom des tags XML** :
+Les noms de tags ont été **confirmés sur un vrai fichier 2026** (`RL.xsd`
+VERSION 2.9). Racine `<RL>` ; municipalité `RLM01A`, année `RLM02A` ; chaque
+unité est un `<RLUEx>`. Valeurs vérifiées (invariant `RL0402A + RL0403A =
+RL0404A` respecté sur toutes les unités testées) :
 
-- La colonne `data` (jsonb) stocke **tous** les tags de chaque unité *tels
-  quels* → aucune donnée n'est perdue, quoi qu'il arrive.
-- Les colonnes typées `valeur_terrain` / `valeur_batiment` / `valeur_immeuble`,
-  `matricule` et `municipalite` reposent sur des noms de tags **best-effort**
-  (voir les constantes `MATRICULE_TAG`, `KNOWN_VALUE_TAGS`, `HEADER_MUNI_TAGS`
-  et `UNIT_TAG` dans [`roleqc.py`](roleqc.py), marquées `VERIFY`).
+| Colonne                       | Tag       | Sens                            |
+| ----------------------------- | --------- | ------------------------------- |
+| `municipalite`                | `RLM01A`  | code municipalité (ex. `NR971`) |
+| `annee_role`                  | `RLM02A`  | année de référence              |
+| `matricule`                   | `RL0104A/B/C` | matricule (parts concaténées) |
+| `nom_rue`                     | `RL0101Gx`| nom de rue                      |
+| `valeur_terrain`              | `RL0402A` | valeur du terrain               |
+| `valeur_batiment`             | `RL0403A` | valeur du bâtiment              |
+| `valeur_immeuble`             | `RL0404A` | valeur de l'immeuble            |
+| `valeur_immeuble_anterieure`  | `RL0405A` | valeur au rôle antérieur        |
 
-Pour les confirmer : ouvre un XML d'une municipalité du ZIP et le
-[guide officiel du format ouvert](https://www.donneesquebec.ca/recherche/dataset/roles-d-evaluation-fonciere-du-quebec/resource/6f2599be-e49d-4b9a-8702-b12ad0f56141),
-ajuste les constantes, et relance. Même si tu ne le fais pas, les données brutes
-sont déjà exploitables via `data->>'RLxxxx'`.
+La colonne `data` (jsonb) contient **tous** les tags de l'unité tels quels
+(ex. `data->>'RL0302A'` pour la superficie), donc rien n'est perdu au-delà des
+colonnes typées ci-dessus.
 
 ## Volume — important
 
@@ -52,9 +55,10 @@ C'est **tout le Québec** : plusieurs millions d'unités, un ZIP potentiellement
 lourd. Deux conséquences :
 
 - Sur le forfait gratuit Supabase (~500 Mo), charger tout le Québec peut dépasser
-  la limite. Utilise le filtre **`MUNI_FILTER`** pour ne garder que ce qui
-  t'intéresse — par exemple `66023` pour Montréal (le lien avec ta table
-  `unites_evaluation_fonciere` se fait alors par `matricule`).
+  la limite. Utilise le filtre **`MUNI_FILTER`** pour ne garder que certaines
+  municipalités. Le filtre attend les **codes `RLM01A`** (ex. `NR971`), visibles
+  dans les noms de fichiers du ZIP (`RL<code>_2026.xml`) ; un fichier non retenu
+  est ignoré sans être parsé.
 - Le workflow lit les XML **en flux depuis le ZIP** (pas d'extraction disque
   complète) et charge par `COPY`, mais un run « tout le Québec » peut être long.
   Pour de gros volumes récurrents, une machine dédiée est préférable à Actions.

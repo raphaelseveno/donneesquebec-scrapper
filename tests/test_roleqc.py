@@ -9,9 +9,9 @@ FIXTURE = os.path.join(HERE, "fixtures", "sample_role.xml")
 
 
 def test_parse_number():
-    assert roleqc.parse_number("425000") == 425000
-    assert roleqc.parse_number("1 075 500") == 1075500
-    assert roleqc.parse_number("12,50") == 12.5
+    assert roleqc.parse_number("6800") == 6800
+    assert roleqc.parse_number("4 000,00") == 4000
+    assert roleqc.parse_number("50.00") == 50
     assert roleqc.parse_number("") is None
     assert roleqc.parse_number(None) is None
 
@@ -22,32 +22,32 @@ def test_iter_units_and_row():
     assert len(units) == 2
 
     header, leaves = units[0]
-    assert header.get("RLMHMUNIC") == "66023"
-    assert leaves.get("RL0104A") == "9999-88-7766-5-000-0000"
+    assert header == {"VERSION": "2.9", "RLM01A": "66023", "RLM02A": "2026"}
 
     row = roleqc.unit_to_row(*units[0])
     assert row["municipalite"] == "66023"
-    assert row["matricule"] == "9999-88-7766-5-000-0000"
-    assert row["valeur_terrain"] == 425000
-    assert row["valeur_batiment"] == 1075500
-    assert row["valeur_immeuble"] == 1500500
-    # Full tag set retained in JSONB regardless of typed-column guesses.
-    assert row["data"]["RL0404A"] == "1500500"
+    assert row["annee_role"] == "2026"
+    assert row["matricule"] == "0000267621"          # RL0104A+B+C
+    assert row["nom_rue"] == "RUE SAINTE-CATHERINE"
+    assert row["valeur_terrain"] == 6800
+    assert row["valeur_batiment"] == 13700
+    assert row["valeur_immeuble"] == 20500
+    assert row["valeur_immeuble_anterieure"] == 8700
+    # terrain + bâtiment == immeuble (the schema invariant)
+    assert row["valeur_terrain"] + row["valeur_batiment"] == row["valeur_immeuble"]
+    assert row["data"]["RL0307A"] == "1965"          # full tag set retained
 
-    # Empty leaf -> absent from data, typed column -> None.
+    # A unit with no building: valeur_batiment absent -> None.
     row2 = roleqc.unit_to_row(*units[1])
     assert row2["valeur_batiment"] is None
-    assert "RL0402B" not in row2["data"]
+    assert row2["valeur_immeuble"] == 6800
 
 
 def test_streaming_over_zip_member():
-    # The loader reads XML straight from a zip member; verify that path works.
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
-        zf.write(FIXTURE, "role_66023.xml")
+        zf.write(FIXTURE, "RL66023_2026.xml")
     buf.seek(0)
-    total = 0
     with zipfile.ZipFile(buf) as zf:
-        with zf.open("role_66023.xml") as fh:
-            total = sum(1 for _ in roleqc.iter_units(fh))
-    assert total == 2
+        with zf.open("RL66023_2026.xml") as fh:
+            assert sum(1 for _ in roleqc.iter_units(fh)) == 2

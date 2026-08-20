@@ -1,11 +1,14 @@
 -- Created automatically by sync.py; here for reference.
 CREATE TABLE IF NOT EXISTS role_evaluation_fonciere_qc (
     id               bigserial PRIMARY KEY,
-    municipalite     text,
-    matricule        text,
-    valeur_terrain   numeric,
-    valeur_batiment  numeric,
-    valeur_immeuble  numeric,
+    municipalite     text,   -- RLM01A
+    annee_role       text,   -- RLM02A
+    matricule        text,   -- RL0104A + RL0104B + RL0104C
+    nom_rue          text,   -- RL0101Gx
+    valeur_terrain              numeric,  -- RL0402A
+    valeur_batiment             numeric,  -- RL0403A
+    valeur_immeuble             numeric,  -- RL0404A (= terrain + bâtiment)
+    valeur_immeuble_anterieure  numeric,  -- RL0405A
     data             jsonb   -- every leaf tag of the évaluation unit, verbatim
 );
 CREATE INDEX IF NOT EXISTS role_qc_matricule_idx    ON role_evaluation_fonciere_qc (matricule);
